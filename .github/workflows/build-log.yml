@@ -1,0 +1,63 @@
+name: Build Log
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download project
+        run: |
+          ZIP_URL="https://filebin.net/dafeiyu-pet-01/dafeiyu-pet-project.zip"
+          curl -sS -c /tmp/cookies "$ZIP_URL" -o /dev/null
+          curl -fsSL -b /tmp/cookies "$ZIP_URL" -o proj.zip
+          mkdir -p src && unzip -q proj.zip -d src
+          DIR=$(dirname "$(find src -name settings.gradle | head -1)")
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER=$(command -v sdkmanager)
+          else
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdtools.zip
+            mkdir -p "$HOME/android-sdk/cmdline-tools"
+            unzip -q cmdtools.zip -d "$HOME/android-sdk/cmdline-tools"
+            mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+            echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+            SDKMANAGER="$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/g.zip
+          unzip -q /tmp/g.zip -d /opt
+          echo "GRADLE_BIN=/opt/gradle-8.7/bin/gradle" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -o pipefail
+          bash "$GRADLE_BIN" assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Save build log
+        if: always()
+        run: |
+          cp "$PROJECT_DIR/build.log" build-log.txt 2>/dev/null || cp build.log build-log.txt 2>/dev/null || echo missing > build-log.txt
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add build-log.txt
+          git commit -m "ci: build log" || true
+          git push || true
