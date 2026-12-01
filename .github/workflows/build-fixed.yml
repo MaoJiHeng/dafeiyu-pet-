@@ -1,0 +1,54 @@
+name: Build Dafeiyu Pet APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download project
+        run: |
+          ZIP_URL="https://filebin.net/dafeiyu-pet-01/dafeiyu-pet-project.zip"
+          curl -sS -c /tmp/cookies "$ZIP_URL" -o /dev/null
+          curl -fsSL -b /tmp/cookies "$ZIP_URL" -o proj.zip
+          mkdir -p src && unzip -q proj.zip -d src
+          DIR=$(dirname "$(find src -name settings.gradle | head -1)")
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          if command -v sdkmanager >/dev/null 2>&1; then
+            echo "sdkmanager found on runner"
+          else
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdtools.zip
+            mkdir -p "$HOME/android-sdk/cmdline-tools"
+            unzip -q cmdtools.zip -d "$HOME/android-sdk/cmdline-tools"
+            mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+            echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+            echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          fi
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/g.zip
+          unzip -q /tmp/g.zip -d /opt
+          echo "GRADLE_BIN=/opt/gradle-8.7/bin/gradle" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: bash "$GRADLE_BIN" assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dafeiyu-pet-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
