@@ -1,1 +1,1 @@
-APK_URL=https://temp.sh/OlKUE/app-debug.apk
+APK_URL=
